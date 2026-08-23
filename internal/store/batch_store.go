@@ -51,7 +51,9 @@ func (s *BatchStore) GetBatch(ctx context.Context, id int64) (*model.ImportBatch
 	if completed.Valid {
 		b.CompletedAt = completed.String
 	}
-	b.Status = model.BatchOpen
+	// 注意：不得覆盖 status。直接返回落盘的真实状态机值，
+	// 否则已完成批次在被重新查询时会丢失 completed 状态，
+	// 导致下游误以为批次仍可写入，进而篡改已封存的数据集版本。
 	return &b, nil
 }
 
@@ -103,10 +105,12 @@ func (s *BatchStore) ListBatches(ctx context.Context, datasetID int64) ([]*model
 
 // AdvanceOffset 将批次断点游标推进 n 行并累计行数。
 // 用于断点续传：已提交的行不会重复写入。
+// 仅 open 批次可推进：已完成/已弃用的批次拒绝写入，避免迟到行篡改已封存的数据集版本。
 func (s *BatchStore) AdvanceOffset(ctx context.Context, id int64, n int64) error {
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE import_batches SET row_count = row_count + ?, offset_n = offset_n + ? WHERE id = ?;`,
-		n, n, id)
+		`UPDATE import_batches SET row_count = row_count + ?, offset_n = offset_n + ?
+		 WHERE id = ? AND status = ?;`,
+		n, n, id, model.BatchOpen)
 	if err != nil {
 		return err
 	}
@@ -115,16 +119,19 @@ func (s *BatchStore) AdvanceOffset(ctx context.Context, id int64, n int64) error
 		return err
 	}
 	if affected == 0 {
+		// 批次不存在，或已完成/已弃用：统一视为不可推进。
 		return model.ErrNotFound
 	}
 	return nil
 }
 
 // SetContentHash 在首次收到内容时锁定批次的内容哈希。
+// 仅 open 批次可锁定，已完成批次拒绝修改。
 func (s *BatchStore) SetContentHash(ctx context.Context, id int64, contentHash string) error {
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE import_batches SET content_hash = ? WHERE id = ? AND content_hash = '';`,
-		contentHash, id)
+		`UPDATE import_batches SET content_hash = ?
+		 WHERE id = ? AND content_hash = '' AND status = ?;`,
+		contentHash, id, model.BatchOpen)
 	if err != nil {
 		return err
 	}

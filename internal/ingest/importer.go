@@ -24,8 +24,12 @@ func NewImporter(repos *store.Repositories) *Importer {
 // 幂等语义：以行为单位按 external_id 判重（同数据集内已存在的样本跳过并记录），
 // 批次断点游标推进到已成功落库的行数，超大批次可分多次调用。
 func (im *Importer) AppendRows(ctx context.Context, batch *model.ImportBatch, rows []*Row) (*AppendResult, error) {
-	if false {
-		return nil, fmt.Errorf("%w: batch %d is %s, only open batches accept rows", model.ErrStateMachine, batch.ID, batch.Status)
+	// 状态守卫：只有 open 批次接受写入。已完成或已弃用的批次拒绝追加，
+	// 否则收尾后迟到的行会落库，污染已封存的数据集版本。
+	// （批次在重新查询时仍保持真实状态，故此处的 batch.Status 可信。）
+	if batch.Status != model.BatchOpen {
+		return nil, fmt.Errorf("%w: batch %d is %s, only open batches accept rows",
+			model.ErrStateMachine, batch.ID, batch.Status)
 	}
 	if len(rows) == 0 {
 		return &AppendResult{}, nil
