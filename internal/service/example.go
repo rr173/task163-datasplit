@@ -22,15 +22,11 @@ func nowMillis() int64 {
 	return time.Now().UnixMilli()
 }
 
-// trialInputHash 计算试算输入哈希：(policy_hash + 数据集快照哈希)。
-// 相同输入重放得到相同结果，保证可复现。
-func trialInputHash(p *model.SplitPolicy, samples []*model.Sample) string {
-	sampleHash := "no-samples"
-	if len(samples) > 0 {
-		// 用首尾样本的行哈希做轻量指纹（完整指纹在发布时计算）
-		sampleHash = fmt.Sprintf("%s..%s", samples[0].RowHash, samples[len(samples)-1].RowHash)
-	}
-	return fmt.Sprintf("%d/%d/%s/%s", p.ID, 0, p.Name, sampleHash)
+// trialInputHash 计算试算身份指纹：策略版本 + 策略内容哈希 + 数据集快照哈希。
+// 策略更新（版本递增、内容变化）或样本增删任一发生，指纹即改变，从而同一策略的
+// 每次更新都会产生可区分的试算身份；同版本同内容重放得到相同指纹，保证可复现。
+func trialInputHash(p *model.SplitPolicy, policyHash, datasetHash string) string {
+	return fmt.Sprintf("policy=%d:v%d:%s|dataset=%s", p.ID, p.Version, policyHash, datasetHash)
 }
 
 // RunDemo 执行确定性端到端演示（smoke test 使用）。

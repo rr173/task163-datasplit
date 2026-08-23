@@ -230,14 +230,19 @@ func (s *Service) RunTrial(ctx context.Context, policyID int64) (*model.Trial, e
 	if len(samples) == 0 {
 		return nil, fmt.Errorf("%w: dataset %d has no samples", model.ErrEmptyDataset, p.DatasetID)
 	}
-	// 策略归一化：GroupKey 为空 → external_id
-	groupKey := p.GroupKey
-	if groupKey == "" {
-		groupKey = "external_id"
+	// 试算身份指纹：策略版本 + 策略内容哈希 + 数据集快照哈希。
+	// 策略更新（版本递增/内容变化）会使指纹变化，从而同一策略的每次更新都可区分。
+	policyHash, err := s.repos.Policies.PolicyHash(ctx, p)
+	if err != nil {
+		return nil, err
 	}
-	inputHash := trialInputHash(p, samples)
+	datasetHash, err := s.repos.Samples.DatasetHash(ctx, p.DatasetID)
+	if err != nil {
+		return nil, err
+	}
+	inputHash := trialInputHash(p, policyHash, datasetHash)
 
-	t := &model.Trial{PolicyID: p.ID, PolicyVer: 0, DatasetID: p.DatasetID, InputHash: inputHash}
+	t := &model.Trial{PolicyID: p.ID, PolicyVer: p.Version, DatasetID: p.DatasetID, InputHash: inputHash}
 	t, err = s.repos.Trials.CreateTrial(ctx, t)
 	if err != nil {
 		return nil, err
@@ -391,7 +396,7 @@ func (s *Service) PublishSplit(ctx context.Context, trialID int64, name string) 
 	sp := &model.PublishedSplit{
 		DatasetID:    t.DatasetID,
 		PolicyID:     p.ID,
-		PolicyVer:    p.Version,
+		PolicyVer:    t.PolicyVer,
 		TrialID:      trialID,
 		Version:      ver,
 		Name:         name,

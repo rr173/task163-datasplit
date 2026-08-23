@@ -83,20 +83,23 @@ func (s *PolicyStore) ListPolicies(ctx context.Context, datasetID int64) ([]*mod
 }
 
 // UpdatePolicy 更新策略并递增版本号（历史版本不可变，新版本追加）。
+// 每次更新版本号 +1，使同一策略的每次修订产生可追溯、可区分的版本记录。
+// 更新只改策略数值内容，不改动状态机（Status 沿用当前值，避免把已激活/已退休
+// 的策略被一次内容更新意外重置回 draft）。
 func (s *PolicyStore) UpdatePolicy(ctx context.Context, id int64, p *model.SplitPolicy) (*model.SplitPolicy, error) {
 	cur, err := s.GetPolicy(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	nextVer := cur.Version
+	nextVer := cur.Version + 1
 	now := model.NowStr()
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE split_policies SET name = ?, version = ?, train_ratio = ?, val_ratio = ?,
 		        test_ratio = ?, group_key = ?, stratify_label = ?, seed = ?,
-		        min_per_split = ?, max_bias_tolerance = ?, status = ?, updated_at = ?
+		        min_per_split = ?, max_bias_tolerance = ?, updated_at = ?
 		 WHERE id = ?;`,
 		p.Name, nextVer, p.TrainRatio, p.ValRatio, p.TestRatio, p.GroupKey,
-		p.StratifyLabel, p.Seed, p.MinPerSplit, p.MaxBiasTolerance, p.Status, now, id)
+		p.StratifyLabel, p.Seed, p.MinPerSplit, p.MaxBiasTolerance, now, id)
 	if err != nil {
 		return nil, err
 	}
@@ -109,6 +112,7 @@ func (s *PolicyStore) UpdatePolicy(ctx context.Context, id int64, p *model.Split
 	}
 	p.ID = id
 	p.Version = nextVer
+	p.Status = cur.Status
 	p.UpdatedAt = now
 	p.CreatedAt = cur.CreatedAt
 	return p, nil
@@ -139,7 +143,9 @@ func (s *PolicyStore) RetirePolicy(ctx context.Context, id int64) error {
 	return nil
 }
 
-// PolicyHash 计算策略内容的规范化哈希（不含 ID/时间戳）。
+// PolicyHash 计算策略内容的规范化哈希（不含 ID/时间戳，含版本号）。
+// 版本号纳入哈希，使同一策略的每次修订产生不同哈希，从而可区分两次策略修订；
+// 同版本同内容（重放）哈希一致，仍满足可复现性。
 func (s *PolicyStore) PolicyHash(ctx context.Context, p *model.SplitPolicy) (string, error) {
 	payload, err := json.Marshal(struct {
 		Name       string  `json:"name"`
@@ -153,7 +159,7 @@ func (s *PolicyStore) PolicyHash(ctx context.Context, p *model.SplitPolicy) (str
 		MinPer     int     `json:"min_per_split"`
 		Tolerance  float64 `json:"tolerance"`
 	}{
-		Name: p.Name, Version: 0, TrainRatio: p.TrainRatio,
+		Name: p.Name, Version: p.Version, TrainRatio: p.TrainRatio,
 		ValRatio: p.ValRatio, TestRatio: p.TestRatio, GroupKey: p.GroupKey,
 		Stratify: p.StratifyLabel, Seed: p.Seed, MinPer: p.MinPerSplit,
 		Tolerance: p.MaxBiasTolerance,
