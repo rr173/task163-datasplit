@@ -29,6 +29,8 @@ func (r *Row) Valid() error {
 }
 
 // Canonical 输出行的规范化表示，用于哈希（幂等键）。
+// 字段以不可含于字段内的分隔符划分，特征必须写入键与值，
+// 否则仅键不同而值不同（如 amount=100 与 amount=999）会得到同一身份。
 func (r *Row) Canonical() string {
 	labels := append([]string(nil), r.Labels...)
 	sort.Strings(labels)
@@ -46,6 +48,8 @@ func (r *Row) Canonical() string {
 	b.WriteByte('|')
 	for _, k := range featKeys {
 		b.WriteString(k)
+		b.WriteByte('=')
+		b.WriteString(r.Features[k])
 		b.WriteByte(';')
 	}
 	return b.String()

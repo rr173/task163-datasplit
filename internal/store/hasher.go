@@ -27,6 +27,21 @@ func (x *Hasher) WriteString(s string) {
 	_, _ = x.h.Write([]byte(s))
 }
 
+// WriteVarint 写入无符号整数的可变长度编码（base-128，高位为续位）。
+// 用作行长度前缀，使行边界不依赖行内容即可解析，从而杜绝拼接歧义。
+func (x *Hasher) WriteVarint(v uint64) {
+	var buf [10]byte
+	n := 0
+	for v >= 0x80 {
+		buf[n] = byte(v) | 0x80
+		v >>= 7
+		n++
+	}
+	buf[n] = byte(v)
+	n++
+	_, _ = x.h.Write(buf[:n])
+}
+
 // SumHex 返回十六进制摘要。
 func (x *Hasher) SumHex() string {
 	return hex.EncodeToString(x.h.Sum(nil))
@@ -44,10 +59,15 @@ func HashBytes(b []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
-// HashLines 对多行内容计算稳定哈希（行间用 \x00 分隔）。
+// HashLines 对多行内容计算稳定哈希。
+// 每行以长度前缀编码（varint 长度 + 原始字节）后喂入哈希，
+// 这样不同的行边界不会因拼接而合并：
+// 例如 ["a|","b"] 与 ["a","|b"] 或 ["ab",""] 与 ["a","b"]
+// 都会得到不同摘要，避免把内容不同的批次当成同一份（幂等判重误合并）。
 func HashLines(lines []string) string {
 	h := NewHasher()
 	for _, l := range lines {
+		h.WriteVarint(uint64(len(l)))
 		h.WriteString(l)
 	}
 	return h.SumHex()

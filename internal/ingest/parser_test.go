@@ -97,6 +97,43 @@ func TestContentHashStable(t *testing.T) {
 	}
 }
 
+// TestCanonicalDistinguishesFeatureValue 特征值不同必须得到不同的规范化表示。
+// 旧实现只写特征键不写值，amount=100 与 amount=999 会坍缩成同一身份。
+func TestCanonicalDistinguishesFeatureValue(t *testing.T) {
+	base := &Row{ExternalID: "x", GroupKey: "g", Features: map[string]string{"amount": "100"}}
+	variant := &Row{ExternalID: "x", GroupKey: "g", Features: map[string]string{"amount": "999"}}
+	if base.Canonical() == variant.Canonical() {
+		t.Fatalf("canonical must distinguish feature values:\n%s", base.Canonical())
+	}
+	if !strings.Contains(base.Canonical(), "amount=100") {
+		t.Fatalf("canonical must contain feature value: %s", base.Canonical())
+	}
+}
+
+// TestContentHashDistinguishesFeatureValue 内容身份必须能区分字段值。
+// 仅特征值不同的两批行不能得到同一内容哈希（否则幂等判重会把不同数据当同一份）。
+func TestContentHashDistinguishesFeatureValue(t *testing.T) {
+	r1 := []*Row{{ExternalID: "a", GroupKey: "g", Features: map[string]string{"amount": "100"}}}
+	r2 := []*Row{{ExternalID: "a", GroupKey: "g", Features: map[string]string{"amount": "999"}}}
+	if ContentHash(r1) == ContentHash(r2) {
+		t.Fatal("content hash must distinguish feature values")
+	}
+}
+
+// TestContentHashDistinguishesRowBoundary 内容身份必须能区分多行边界。
+// 旧 HashLines 不分隔行，["a|","b"] 与 ["a","|b"] 拼接后相同 → 误判为同一批次。
+func TestContentHashDistinguishesRowBoundary(t *testing.T) {
+	r1 := []*Row{{ExternalID: "a|"}, {ExternalID: "b"}}
+	r2 := []*Row{{ExternalID: "a"}, {ExternalID: "|b"}}
+	if ContentHash(r1) == ContentHash(r2) {
+		t.Fatal("content hash must distinguish row boundaries")
+	}
+	// 行数不同更不能因拼接而坍缩
+	if ContentHash([]*Row{{ExternalID: "ab"}}) == ContentHash([]*Row{{ExternalID: "a"}, {ExternalID: "b"}}) {
+		t.Fatal("content hash must distinguish single vs split rows")
+	}
+}
+
 // TestChunkize 断点续传分块。
 func TestChunkize(t *testing.T) {
 	rows := make([]*Row, 10)

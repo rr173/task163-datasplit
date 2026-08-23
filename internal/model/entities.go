@@ -88,6 +88,8 @@ func (s *Sample) Key() string {
 }
 
 // Canonical 序列化样本的可规范化内容（不含 ID/时间戳），用于计算行哈希。
+// 特征必须写入键与值，否则仅键相同而值不同会得到同一行哈希，
+// 进而导致数据集快照哈希把内容不同的样本视为同一份。
 func (s *Sample) Canonical() string {
 	labels := append([]string(nil), s.Labels...)
 	sort.Strings(labels)
@@ -105,6 +107,8 @@ func (s *Sample) Canonical() string {
 	b.WriteByte('|')
 	for _, k := range featKeys {
 		b.WriteString(k)
+		b.WriteByte('=')
+		b.WriteString(s.Features[k])
 		b.WriteByte(';')
 	}
 	return b.String()
