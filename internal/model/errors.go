@@ -29,9 +29,11 @@ func NotFoundError(err error) bool {
 }
 
 // ConflictError 判断是否为状态冲突错误。
+// “试算未批准即发布”属于状态机前置冲突：试算尚未流转到可发布的
+// approved 状态，调用方应先完成审批流转而非当作普通输入错误重试。
 func ConflictError(err error) bool {
 	return errors.Is(err, ErrConflict) || errors.Is(err, ErrStateMachine) ||
-		errors.Is(err, ErrNotCompleted)
+		errors.Is(err, ErrNotCompleted) || errors.Is(err, ErrNotApproved)
 }
 
 // InvalidError 判断是否为输入非法错误。

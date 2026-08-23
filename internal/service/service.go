@@ -337,7 +337,10 @@ func (s *Service) PublishSplit(ctx context.Context, trialID int64, name string) 
 		return nil, err
 	}
 	if t.Status != model.TrialApproved {
-		return nil, fmt.Errorf("%w: trial %d must be approved before publish (got %s)", model.ErrInvalid, trialID, t.Status)
+		// 未批准试算发布属于状态机前置冲突：试算尚未流转到 approved，
+		// 调用方应先完成审计确认（audited → approved），而非当作普通输入错误。
+		// 用 ErrStateMachine 让调用方稳定拿到状态冲突语义（409 Conflict）。
+		return nil, fmt.Errorf("%w: trial %d must be approved before publish (got %s)", model.ErrStateMachine, trialID, t.Status)
 	}
 	p, err := s.repos.Policies.GetPolicy(ctx, t.PolicyID)
 	if err != nil {

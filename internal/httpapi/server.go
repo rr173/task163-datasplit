@@ -97,6 +97,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 // writeErr 写出错误响应。
+// 状态冲突类（ConflictError：含 ErrStateMachine/ErrConflict/ErrNotCompleted/
+// ErrNotApproved）统一映射 409 Conflict，使调用方能据此判断需先完成状态流转。
 func writeErr(w http.ResponseWriter, err error) {
 	status := http.StatusBadRequest
 	switch {
@@ -108,10 +110,6 @@ func writeErr(w http.ResponseWriter, err error) {
 		status = http.StatusBadRequest
 	case err == model.ErrEmptyDataset:
 		status = http.StatusBadRequest
-	case err == model.ErrNotApproved:
-		status = http.StatusBadRequest
-	case err == model.ErrNotCompleted:
-		status = http.StatusConflict
 	}
 	writeJSON(w, status, map[string]string{"error": err.Error()})
 }

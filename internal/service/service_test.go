@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"task163-datasplit/internal/model"
 	"task163-datasplit/internal/store"
 )
 
@@ -53,7 +54,45 @@ func TestRunDemo(t *testing.T) {
 	}
 }
 
-// TestCompareSplits 两版比较。
+// TestPublishSplitRequiresApproval 验证未批准试算发布请求返回状态冲突语义，
+// 而非普通输入错误——调用方可据此判断应先完成 audited → approved 流转。
+func TestPublishSplitRequiresApproval(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open("")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer st.Close()
+	app := New(store.NewRepositories(st))
+	if err := app.RunDemo(ctx); err != nil {
+		t.Fatalf("run demo: %v", err)
+	}
+	// demo 已批准并发布了第一个试算；再跑一次试算得到一个 audited
+	// 但尚未 approved 的试算（RunTrial 每次新建试算，无判重）。
+	datasets, _ := app.ListDatasets(ctx)
+	policies, err := app.ListPolicies(ctx, datasets[0].ID)
+	if err != nil || len(policies) == 0 {
+		t.Fatalf("list policies: %v", err)
+	}
+	trial, err := app.RunTrial(ctx, policies[0].ID)
+	if err != nil {
+		t.Fatalf("run trial: %v", err)
+	}
+	if trial.Status != model.TrialAudited {
+		t.Fatalf("trial status=%s want audited", trial.Status)
+	}
+
+	_, err = app.PublishSplit(ctx, trial.ID, "should-fail")
+	if err == nil {
+		t.Fatal("publish unapproved trial: want error, got nil")
+	}
+	// 关键断言：必须是状态冲突，而非普通输入错误，调用方能据此
+	// 判断需先完成审批流转。
+	if !model.ConflictError(err) {
+		t.Fatalf("publish unapproved trial: want conflict error, got %v", err)
+	}
+}
+
 func TestCompareSplits(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open("")
