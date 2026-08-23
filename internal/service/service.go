@@ -453,11 +453,11 @@ func (s *Service) CompareSplits(ctx context.Context, fromID, toID int64) (*model
 	if err != nil {
 		return nil, err
 	}
-	fromIdx, err := s.repos.Splits.EntryIndex(ctx, fromID)
+	fromIdx, err := s.repos.Splits.EntryIndexByID(ctx, fromID)
 	if err != nil {
 		return nil, err
 	}
-	toIdx, err := s.repos.Splits.EntryIndex(ctx, toID)
+	toIdx, err := s.repos.Splits.EntryIndexByID(ctx, toID)
 	if err != nil {
 		return nil, err
 	}
@@ -467,20 +467,21 @@ func (s *Service) CompareSplits(ctx context.Context, fromID, toID int64) (*model
 		TotalSamples: int64(len(toIdx)),
 		LabelShift:   make(map[string]int64),
 	}
-	// 移动：同一样本两个版本集合不同
-	for sid, toSplit := range toIdx {
-		fromSplit, exists := fromIdx[sid]
+	// 移动：同一样本两个版本集合不同。身份取样本的业务标识 ExternalID，
+	// 与切分快照保持一致，便于下游按外部标识追溯原始样本。
+	for sid, toRef := range toIdx {
+		fromRef, exists := fromIdx[sid]
 		if !exists {
 			diff.Added++
 			continue
 		}
-		if fromSplit != toSplit {
+		if fromRef.Split != toRef.Split {
 			diff.Moved = append(diff.Moved, model.SplitMove{
-				ExternalID: fmt.Sprintf("sample:%d", sid),
-				FromSplit:  fromSplit,
-				ToSplit:    toSplit,
+				ExternalID: toRef.ExternalID,
+				FromSplit:  fromRef.Split,
+				ToSplit:    toRef.Split,
 			})
-			diff.LabelShift[fromSplit+"→"+toSplit]++
+			diff.LabelShift[fromRef.Split+"→"+toRef.Split]++
 		}
 	}
 	for sid := range fromIdx {

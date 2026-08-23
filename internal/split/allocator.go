@@ -154,6 +154,9 @@ func SortedGroupKeys(groups map[string]*Group) []string {
 }
 
 // BuildAllocations 从分配映射构造 Allocation 记录（确定性顺序）。
+// ExternalID 始终取样本自身的业务标识（s.ExternalID），与分组键 GroupKey 分离：
+// 同一业务组内多个样本共享 GroupKey，但各自的 ExternalID 必须独立，
+// 否则试算快照会把组内不同样本混成同一身份，下游无法追溯原始样本。
 func BuildAllocations(trialID int64, samples []*model.Sample, alloc map[int64]string, groupMap map[string]*Group) []*model.Allocation {
 	out := make([]*model.Allocation, 0, len(alloc))
 	for _, s := range samples {
@@ -168,7 +171,7 @@ func BuildAllocations(trialID int64, samples []*model.Sample, alloc map[int64]st
 		out = append(out, &model.Allocation{
 			TrialID:    trialID,
 			SampleID:   s.ID,
-			ExternalID: s.GroupKey,
+			ExternalID: s.ExternalID,
 			GroupKey:   s.GroupKey,
 			Split:      split,
 			Label:      label,
@@ -177,7 +180,7 @@ func BuildAllocations(trialID int64, samples []*model.Sample, alloc map[int64]st
 	return out
 }
 
-// GroupMapByKey 按分组键建立组映射（外部 ID 键）。
+// GroupMapByKey 按分组键建立组映射（分组键为索引键，组内样本各自独立）。
 func GroupMapByKey(groups map[string]*Group) map[string]*Group {
 	return groups
 }

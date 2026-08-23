@@ -83,8 +83,11 @@ type Sample struct {
 }
 
 // Key 返回样本的全局标识（数据集内唯一）。
+// ExternalID 是样本的业务侧身份（数据集内唯一，作为幂等键与唯一约束），
+// 与分组键 GroupKey 严格区分：同一业务组内多个不同样本共享 GroupKey 但各有独立 ExternalID，
+// 用 ExternalID 作为身份才能在索引与切分快照中保持样本独立、可追溯。
 func (s *Sample) Key() string {
-	return s.GroupKey
+	return s.ExternalID
 }
 
 // Canonical 序列化样本的可规范化内容（不含 ID/时间戳），用于计算行哈希。

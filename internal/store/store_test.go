@@ -166,3 +166,54 @@ func TestStoreRoundTrip(t *testing.T) {
 		t.Fatalf("integrity: %v", err)
 	}
 }
+
+// TestSampleIDMapKeepsExternalIDIndependent 验证样本索引按业务标识 ExternalID 建立，
+// 同一业务组（共享 GroupKey）内不同样本在外部 ID 索引中保持独立、互不覆盖。
+func TestSampleIDMapKeepsExternalIDIndependent(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open("")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer st.Close()
+	repos := NewRepositories(st)
+
+	ds, err := repos.Datasets.CreateDataset(ctx, &model.Dataset{Name: "d"})
+	if err != nil {
+		t.Fatalf("create dataset: %v", err)
+	}
+	b, err := repos.Batches.CreateBatch(ctx, &model.ImportBatch{DatasetID: ds.ID, Source: "s"})
+	if err != nil {
+		t.Fatalf("create batch: %v", err)
+	}
+	// 同一组 g1 内三个不同 ExternalID 样本。
+	for _, ext := range []string{"a", "b", "c"} {
+		smp := &model.Sample{DatasetID: ds.ID, BatchID: b.ID, ExternalID: ext,
+			GroupKey: "g1", Features: map[string]string{},
+			RowHash: HashString(ext + "|g1||")}
+		if _, err := repos.Samples.InsertSample(ctx, smp); err != nil {
+			t.Fatalf("insert sample %s: %v", ext, err)
+		}
+	}
+
+	idMap, err := repos.Samples.SampleIDMap(ctx, ds.ID)
+	if err != nil {
+		t.Fatalf("sample id map: %v", err)
+	}
+	if len(idMap) != 3 {
+		t.Fatalf("id map len=%d want 3 (group g1 has 3 distinct external_ids)", len(idMap))
+	}
+	for _, ext := range []string{"a", "b", "c"} {
+		id, ok := idMap[ext]
+		if !ok {
+			t.Fatalf("external_id %s missing from index (collapsed into group?)", ext)
+		}
+		if id == 0 {
+			t.Fatalf("external_id %s mapped to zero sample_id", ext)
+		}
+	}
+	// 索引不得以 group_key 为键：g1 不应作为映射键出现。
+	if _, ok := idMap["g1"]; ok {
+		t.Fatal("index must not be keyed by group_key; same-group samples must stay independent")
+	}
+}

@@ -113,3 +113,48 @@ func TestRatiosValid(t *testing.T) {
 		t.Fatal("invalid ratios accepted")
 	}
 }
+
+// TestBuildAllocationsKeepsExternalIDIndependent 验证试算分配快照中样本的外部标识
+// 始终独立：同一业务组（共享 GroupKey）内不同 ExternalID 的样本在 Allocation 中
+// 必须各自保留自己的 ExternalID，不被 GroupKey 混成同一身份。
+func TestBuildAllocationsKeepsExternalIDIndependent(t *testing.T) {
+	samples := []*model.Sample{
+		mkSample(1, "a", "g1", []string{"risk:high"}),
+		mkSample(2, "b", "g1", []string{"risk:low"}),
+		mkSample(3, "c", "g1", []string{"risk:high"}),
+	}
+	p := &model.SplitPolicy{TrainRatio: 1.0, ValRatio: 0.0, TestRatio: 0.0,
+		GroupKey: "group", Seed: 7}
+	groups := Groups(samples, p.GroupKey)
+	groupList := make([]*Group, 0, len(groups))
+	for _, g := range groups {
+		groupList = append(groupList, g)
+	}
+	ComputeStratLabels(groupList, "")
+	alloc, _ := AssignGroups(groupList, p, rand.New(rand.NewSource(p.Seed)))
+
+	allocs := BuildAllocations(1, samples, alloc, groups)
+	if len(allocs) != 3 {
+		t.Fatalf("allocations=%d want 3", len(allocs))
+	}
+	// 组 g1 内三个样本 ExternalID 各不相同；GroupKey 一致。
+	seen := make(map[string]bool)
+	for _, a := range allocs {
+		if a.GroupKey != "g1" {
+			t.Fatalf("group_key=%s want g1", a.GroupKey)
+		}
+		if a.ExternalID == "g1" {
+			t.Fatalf("external_id must not collapse to group_key %q", a.ExternalID)
+		}
+		if seen[a.ExternalID] {
+			t.Fatalf("duplicate external_id in allocations: %s", a.ExternalID)
+		}
+		seen[a.ExternalID] = true
+	}
+	want := map[string]bool{"a": true, "b": true, "c": true}
+	for id := range want {
+		if !seen[id] {
+			t.Fatalf("external_id %s missing from allocations", id)
+		}
+	}
+}

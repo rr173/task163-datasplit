@@ -147,18 +147,21 @@ func (s *SampleStore) DatasetHash(ctx context.Context, datasetID int64) (string,
 }
 
 // SampleIDMap 返回数据集内 external_id → sample_id 映射。
+// 键为样本的业务标识 ExternalID（数据集内唯一），与分组键 GroupKey 严格区分：
+// 同一业务组内多个不同样本共享 GroupKey 但各有独立 ExternalID，
+// 以 ExternalID 为键才能让索引保持样本独立、可追溯，不把组内样本互相覆盖。
 func (s *SampleStore) SampleIDMap(ctx context.Context, datasetID int64) (map[string]int64, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, group_key FROM samples WHERE dataset_id = ?;`, datasetID)
+		`SELECT external_id, id FROM samples WHERE dataset_id = ?;`, datasetID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	m := make(map[string]int64)
 	for rows.Next() {
-		var id int64
 		var ext string
-		if err := rows.Scan(&id, &ext); err != nil {
+		var id int64
+		if err := rows.Scan(&ext, &id); err != nil {
 			return nil, err
 		}
 		m[ext] = id

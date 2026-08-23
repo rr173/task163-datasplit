@@ -187,6 +187,34 @@ func (s *SplitStore) EntryIndex(ctx context.Context, splitID int64) (map[int64]s
 	return m, rows.Err()
 }
 
+// EntryIndexByID 返回发布版本 sample_id → (external_id, split) 映射。
+// external_id 为样本的业务标识，用于在两版比较中保持样本身份独立、可追溯，
+// 避免 sample_id 被当作身份输出（与切分快照中的业务标识保持一致）。
+func (s *SplitStore) EntryIndexByID(ctx context.Context, splitID int64) (map[int64]SplitEntryRef, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT sample_id, external_id, split FROM split_entries WHERE split_id = ?;`, splitID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	m := make(map[int64]SplitEntryRef)
+	for rows.Next() {
+		var sid int64
+		var ext, sp string
+		if err := rows.Scan(&sid, &ext, &sp); err != nil {
+			return nil, err
+		}
+		m[sid] = SplitEntryRef{ExternalID: ext, Split: sp}
+	}
+	return m, rows.Err()
+}
+
+// SplitEntryRef 是 split_entries 中一条记录的业务标识与集合引用。
+type SplitEntryRef struct {
+	ExternalID string
+	Split      string
+}
+
 // MarshalSplitJSON 辅助序列化（供日志/审计使用）。
 func MarshalSplitJSON(sp *model.PublishedSplit) (string, error) {
 	b, err := json.Marshal(sp)
