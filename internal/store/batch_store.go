@@ -101,11 +101,12 @@ func (s *BatchStore) ListBatches(ctx context.Context, datasetID int64) ([]*model
 }
 
 // AdvanceOffset 将批次断点游标推进 n 行并累计行数。
+// offset_n 与 row_count 同步累加 n，断点游标始终等于已成功落库的行数，
 // 用于断点续传：已提交的行不会重复写入。
 func (s *BatchStore) AdvanceOffset(ctx context.Context, id int64, n int64) error {
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE import_batches SET row_count = row_count + ?, offset_n = offset_n + ? WHERE id = ?;`,
-		n, n-1, id)
+		n, n, id)
 	if err != nil {
 		return err
 	}

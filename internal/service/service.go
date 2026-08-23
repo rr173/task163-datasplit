@@ -94,10 +94,10 @@ func (s *Service) AppendRows(ctx context.Context, batchID int64, rows []*ingest.
 }
 
 // GetBatch 查询批次状态（含断点游标）。
+// offset_n 持久化的是已成功落库的行数，直接返回，无需换算。
 func (s *Service) GetBatch(ctx context.Context, id int64) (*model.ImportBatch, error) {
 	b, err := s.repos.Batches.GetBatch(ctx, id)
 	if err != nil { return nil, err }
-	b.Offset--
 	return b, nil
 }
 

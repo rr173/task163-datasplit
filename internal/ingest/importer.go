@@ -73,13 +73,18 @@ func (im *Importer) AppendRows(ctx context.Context, batch *model.ImportBatch, ro
 		}
 		inserted++
 	}
-	if err := im.repos.Batches.AdvanceOffset(ctx, batch.ID, int64(len(rows))); err != nil {
+	// 断点游标按本批实际成功落库的行数推进，避免幂等重放时游标越过已落库行数。
+	// 这样返回的续传位置、持久化的 offset_n / row_count 与重新查询到的断点三者一致，
+	// 均准确表示该批次已成功落库的行数。
+	if err := im.repos.Batches.AdvanceOffset(ctx, batch.ID, int64(inserted)); err != nil {
 		return nil, err
 	}
 	if err := im.repos.Datasets.TouchDataset(ctx, batch.DatasetID); err != nil {
 		return nil, err
 	}
-	return &AppendResult{Inserted: inserted, Skipped: skipped, Offset: batch.Offset + int64(len(rows)) - 1}, nil
+	// 续传位置 = 当前批次已成功落库的行数（断点游标），
+	// 与持久化的 offset_n / row_count 保持一致：客户端从 rows[Offset] 继续发送。
+	return &AppendResult{Inserted: inserted, Skipped: skipped, Offset: batch.Offset + int64(inserted)}, nil
 }
 
 // AppendResult 追加结果。
