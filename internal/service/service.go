@@ -133,10 +133,13 @@ func (s *Service) SetLabelHierarchy(ctx context.Context, datasetID int64, inputs
 	if err != nil {
 		return nil, err
 	}
+	// 注意：BuildHierarchy 产出的 ParentID 基于内存自增 id，
+	// 与落库后的数据库自增 id 不一致，不能直接持久化；父子的真实锚点
+	// 是节点 Path。ReplaceHierarchy 会按 path 解析父路径并回填 parent_id，
+	// 因此这里仅统一 dataset_id，不重置 ParentID。
 	nodes := make([]*model.LabelNode, 0, len(h.Nodes))
 	for _, n := range h.Nodes {
 		n.DatasetID = datasetID
-		n.ParentID = 0
 		nodes = append(nodes, n)
 	}
 	if err := s.repos.Labels.ReplaceHierarchy(ctx, datasetID, nodes); err != nil {

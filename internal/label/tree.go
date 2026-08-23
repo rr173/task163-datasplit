@@ -60,17 +60,8 @@ func BuildHierarchy(datasetID int64, inputs []NodeInput) (*model.LabelHierarchy,
 		idSeq++
 		byPath[path] = n
 	}
-	// 第二遍：回填 parent_id
-	for path, n := range byPath {
-		idx := strings.LastIndex(path, "/")
-		if idx < 0 {
-			continue
-		}
-		parentPath := path[:idx]
-		_ = parentPath
-		n.ParentID = 0
-	}
-	// 拓扑排序：按 level 升序、路径字典序
+	// 拓扑排序：按 level 升序、路径字典序，保证父节点先于子节点出现，
+	// 重新编号使 ID 与顺序一致（父 id < 子 id）。
 	nodes := make([]*model.LabelNode, 0, len(byPath))
 	for _, n := range byPath {
 		nodes = append(nodes, n)
@@ -81,19 +72,21 @@ func BuildHierarchy(datasetID int64, inputs []NodeInput) (*model.LabelHierarchy,
 		}
 		return nodes[i].Path < nodes[j].Path
 	})
-	// 重新编号使 ID 与顺序一致
 	for i, n := range nodes {
 		n.ID = int64(i + 1)
 	}
+	// 依据 path 解析父路径并回填 parent_id（父节点已在 byPath 中）。
 	for _, n := range nodes {
 		idx := strings.LastIndex(n.Path, "/")
-		if idx < 0 {
-			n.ParentID = 0
+		if idx <= 0 {
+			n.ParentID = 0 // 根节点
 			continue
 		}
 		parentPath := n.Path[:idx]
 		if p, ok := byPath[parentPath]; ok {
 			n.ParentID = p.ID
+		} else {
+			n.ParentID = 0 // 父节点缺失视为根（不应发生在合法输入下）
 		}
 	}
 	return &model.LabelHierarchy{DatasetID: datasetID, Nodes: nodes}, nil

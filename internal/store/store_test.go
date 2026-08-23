@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"task163-datasplit/internal/model"
@@ -88,6 +89,18 @@ func TestStoreRoundTrip(t *testing.T) {
 	if err != nil || len(h.Nodes) != 2 {
 		t.Fatalf("get hierarchy: %+v err=%v", h, err)
 	}
+	// 回读后父子关联必须保留：risk 为根，high 的 parent_id 指向 risk。
+	byPath := make(map[string]*model.LabelNode, len(h.Nodes))
+	for _, n := range h.Nodes {
+		byPath[n.Path] = n
+	}
+	if risk := byPath["risk"]; risk == nil || risk.ParentID != 0 {
+		t.Fatalf("root risk parent_id=%v want 0", risk)
+	}
+	high := byPath["risk/high"]
+	if high == nil || high.ParentID != byPath["risk"].ID {
+		t.Fatalf("high parent_id=%v want %v", high, byPath["risk"].ID)
+	}
 
 	// 策略
 	pol, err := repos.Policies.CreatePolicy(ctx, &model.SplitPolicy{
@@ -165,4 +178,83 @@ func TestStoreRoundTrip(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("integrity: %v", err)
 	}
+}
+
+// TestLabelHierarchyPersistsParentLinks 验证写入并重读（含关闭重开）后，
+// 多级标签树的 parent_id 仍正确指向各自父节点，不会全部塌缩为根节点。
+// 这是 task163 标签层级父子关系丢失 BUG 的回归测试。
+func TestLabelHierarchyPersistsParentLinks(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open("")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer st.Close()
+	repos := NewRepositories(st)
+	ds, err := repos.Datasets.CreateDataset(ctx, &model.Dataset{Name: "labels"})
+	if err != nil {
+		t.Fatalf("create dataset: %v", err)
+	}
+
+	// 多级树：risk → medium → sub；其余为 risk 直接子节点。
+	tree := []*model.LabelNode{
+		{ParentID: 0, Name: "risk", Path: "risk", Level: 0},
+		{ParentID: 1, Name: "high", Path: "risk/high", Level: 1},
+		{ParentID: 1, Name: "low", Path: "risk/low", Level: 1},
+		{ParentID: 1, Name: "medium", Path: "risk/medium", Level: 1},
+		{ParentID: 4, Name: "sub", Path: "risk/medium/sub", Level: 2},
+	}
+	if err := repos.Labels.ReplaceHierarchy(ctx, ds.ID, tree); err != nil {
+		t.Fatalf("replace hierarchy: %v", err)
+	}
+
+	// checkParentLinks 校验回读后 parent_id 与 path 解析出的父路径一致。
+	checkParentLinks := func(t *testing.T, h *model.LabelHierarchy) {
+		t.Helper()
+		byPath := make(map[string]*model.LabelNode, len(h.Nodes))
+		for _, n := range h.Nodes {
+			byPath[n.Path] = n
+		}
+		if len(byPath) != len(tree) {
+			t.Fatalf("node count=%d want %d", len(byPath), len(tree))
+		}
+		for _, n := range h.Nodes {
+			idx := strings.LastIndex(n.Path, "/")
+			wantParent := int64(0)
+			if idx > 0 {
+				p, ok := byPath[n.Path[:idx]]
+				if !ok {
+					t.Fatalf("missing parent for %q", n.Path)
+				}
+				wantParent = p.ID
+			}
+			if n.ParentID != wantParent {
+				t.Fatalf("node %q parent_id=%d want %d (collapsed to root?)",
+					n.Path, n.ParentID, wantParent)
+			}
+		}
+	}
+
+	h, err := repos.Labels.GetHierarchy(ctx, ds.ID)
+	if err != nil {
+		t.Fatalf("get hierarchy: %v", err)
+	}
+	checkParentLinks(t, h)
+
+	// 关闭并重新打开数据库（模拟服务重启），确认 parent_id 真正落盘。
+	dbPath := st.DBPathForTest()
+	if err := st.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	st2, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer st2.Close()
+	repos2 := NewRepositories(st2)
+	h2, err := repos2.Labels.GetHierarchy(ctx, ds.ID)
+	if err != nil {
+		t.Fatalf("get hierarchy after reopen: %v", err)
+	}
+	checkParentLinks(t, h2)
 }
