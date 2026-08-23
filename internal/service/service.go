@@ -230,7 +230,7 @@ func (s *Service) RunTrial(ctx context.Context, policyID int64) (*model.Trial, e
 	if len(samples) == 0 {
 		return nil, fmt.Errorf("%w: dataset %d has no samples", model.ErrEmptyDataset, p.DatasetID)
 	}
-	// 策略归一化：GroupKey 为空 → external_id
+	// 策略归一化：GroupKey 为空 → external_id（不启用分组约束，每样本自成一组）
 	groupKey := p.GroupKey
 	if groupKey == "" {
 		groupKey = "external_id"
@@ -243,8 +243,8 @@ func (s *Service) RunTrial(ctx context.Context, policyID int64) (*model.Trial, e
 		return nil, err
 	}
 
-	// 分组 + 分层标签
-	groups := split.Groups(samples, "")
+	// 分组 + 分层标签：按策略 GroupKey 聚合，同组样本整体落入同一集合（分组约束）
+	groups := split.Groups(samples, groupKey)
 	groupList := make([]*split.Group, 0, len(groups))
 	for _, g := range groups {
 		groupList = append(groupList, g)

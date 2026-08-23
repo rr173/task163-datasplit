@@ -17,13 +17,18 @@ type Group struct {
 	stratLabel string
 }
 
-// Groups 按分组键聚合样本。分组键为空时退化为每样本一组（以 external_id 为键）。
+// Groups 按分组键聚合样本。groupKey 非空时按样本自身 GroupKey 聚合（同组样本被整体分配到
+// 同一集合，从而满足分组约束）；groupKey 为空时退化为每样本一组（以 external_id 为键），
+// 即不启用分组约束。若策略启用了分组但个别样本未带 GroupKey，则该样本以 external_id 自成
+// 一组，不与其他样本混入，避免把无组别样本错误地并到同一集合。
 func Groups(samples []*model.Sample, groupKey string) map[string]*Group {
-	groupKey = "external_id"
+	enabled := groupKey != ""
 	out := make(map[string]*Group)
 	for _, s := range samples {
-		key := s.GroupKey
-		if groupKey == "external_id" {
+		var key string
+		if enabled && s.GroupKey != "" {
+			key = s.GroupKey
+		} else {
 			key = s.ExternalID
 		}
 		g, ok := out[key]

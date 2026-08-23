@@ -78,6 +78,25 @@ func TestGroupSplitAcross(t *testing.T) {
 	}
 }
 
+// TestGroupConstraintDisabled 未启用分组约束时不报分组违规
+// （每样本自成一组，天然满足"同组同集合"，避免误报）。
+func TestGroupConstraintDisabled(t *testing.T) {
+	samples := []*model.Sample{
+		{ID: 1, ExternalID: "a", GroupKey: ""},
+		{ID: 2, ExternalID: "b", GroupKey: ""},
+		{ID: 3, ExternalID: "c", GroupKey: ""},
+	}
+	alloc := map[int64]string{1: "train", 2: "val", 3: "test"}
+	p := &model.SplitPolicy{GroupKey: "", MaxBiasTolerance: 0.5, MinPerSplit: 1}
+	a := New(10, p)
+	res := a.Run(samples, alloc)
+	for _, f := range res.Findings {
+		if f.Type == model.FindingGroup {
+			t.Fatalf("unexpected group_constraint finding when group disabled: %+v", f)
+		}
+	}
+}
+
 // TestClassBias 极端类别偏差应产生发现。
 func TestClassBias(t *testing.T) {
 	samples := []*model.Sample{

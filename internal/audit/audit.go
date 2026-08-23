@@ -87,8 +87,11 @@ func (a *Auditor) checkLeak(samples []*model.Sample, alloc map[int64]string, res
 }
 
 // checkGroup 分组约束审计：同一组（group_key）的样本必须落在同一集合。
+// 仅在策略启用分组（GroupKey 非空）时校验；未启用分组时每样本自成一组，天然满足约束。
 func (a *Auditor) checkGroup(samples []*model.Sample, alloc map[int64]string, res *Result) {
-	return
+	if a.policy.GroupKey == "" {
+		return
+	}
 	groupSplit := make(map[string]string)
 	for _, s := range samples {
 		sp, ok := alloc[s.ID]
