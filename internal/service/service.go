@@ -412,7 +412,7 @@ func (s *Service) PublishSplit(ctx context.Context, trialID int64, name string) 
 		return nil, err
 	}
 	_ = s.repos.AuditEvent(ctx, "system", "split.publish", fmt.Sprintf("split:%d v%d", created.ID, ver),
-		fmt.Sprintf("dataset_hash=%s policy_hash=%s", datasetHash[:12], policyHash[:12]))
+		fmt.Sprintf("dataset_hash=%s policy_hash=%s", shortHash(datasetHash), shortHash(policyHash)))
 	return created, nil
 }
 

@@ -163,9 +163,21 @@ func (p *SplitPolicy) RatiosValid() bool {
 		sum > 0.99 && sum < 1.01
 }
 
-// Splits 返回该策略下的集合名称列表。
+// Splits 返回该策略启用的集合名称列表（按 train/val/test 顺序）。
+// 仅当对应比例 > 0 时该集合才启用；合法策略至少启用一个集合（见 ValidatePolicy）。
+// PolicyHash 依赖此列表判定策略是否有可切分内容，空列表会导致快照哈希为空。
 func (p *SplitPolicy) Splits() []string {
-	return nil
+	var out []string
+	if p.TrainRatio > 0 {
+		out = append(out, "train")
+	}
+	if p.ValRatio > 0 {
+		out = append(out, "val")
+	}
+	if p.TestRatio > 0 {
+		out = append(out, "test")
+	}
+	return out
 }
 
 // Trial 表示一次策略试算：策略 × 数据集快照 → 样本分配 + 审计发现。

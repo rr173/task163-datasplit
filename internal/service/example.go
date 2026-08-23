@@ -22,6 +22,15 @@ func nowMillis() int64 {
 	return time.Now().UnixMilli()
 }
 
+// shortHash 返回哈希的短前缀，用于审计日志可读性。
+// 哈希不足时返回完整哈希，避免对空/短哈希切片越界（曾导致 PublishSplit 崩溃）。
+func shortHash(h string) string {
+	if len(h) <= 12 {
+		return h
+	}
+	return h[:12]
+}
+
 // trialInputHash 计算试算输入哈希：(policy_hash + 数据集快照哈希)。
 // 相同输入重放得到相同结果，保证可复现。
 func trialInputHash(p *model.SplitPolicy, samples []*model.Sample) string {
